@@ -3,11 +3,12 @@ import * as argon2 from 'argon2';
 import * as jwt from 'jsonwebtoken';
 import { DbService } from '../db/db.service';
 
-const ROLE_PERMS: Record<string, string[]> = {
+export const ROLE_PERMS: Record<string, string[]> = {
   'Company Administrator': ['*'],
-  Accountant: ['accounting.journal.create', 'accounting.journal.post', 'accounting.journal.reverse', 'accounting.journal.view'],
-  'Inventory Manager': ['inventory.stock.view', 'inventory.stock.receive', 'inventory.stock.adjust', 'inventory.stock.issue'],
-  Cashier: ['inventory.stock.view', 'sales.pos.create'],
+  Accountant: ['accounting.journal.create', 'accounting.journal.post', 'accounting.journal.reverse', 'accounting.journal.view',
+    'partners.suppliers.view', 'partners.customers.view', 'inventory.valuation.view'],
+  'Inventory Manager': ['catalog.*', 'inventory.*', 'org.warehouses.view', 'org.branches.view', 'partners.suppliers.view'],
+  Cashier: ['catalog.products.view', 'partners.customers.view', 'partners.customers.create', 'inventory.stock.view', 'sales.pos.create'],
 };
 
 @Injectable()

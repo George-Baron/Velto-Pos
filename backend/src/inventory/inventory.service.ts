@@ -10,6 +10,22 @@ export interface MovementInput {
 
 @Injectable()
 export class InventoryService {
+  /** Convert a quantity in any defined unit to the product's BASE unit using NUMERIC math. */
+  async resolveBase(c: PoolClient, productId: string, unitId: string, quantity: string) {
+    const p = await c.query('SELECT base_unit_id, track_stock FROM products WHERE id=$1', [productId]);
+    if (!p.rowCount) throw new BadRequestException('Unknown product');
+    if (!p.rows[0].track_stock) throw new BadRequestException('Product is not stock-tracked');
+    const baseUnitId = p.rows[0].base_unit_id as string;
+    let factor = '1';
+    if (baseUnitId !== unitId) {
+      const f = await c.query('SELECT factor::text FROM product_units WHERE product_id=$1 AND unit_id=$2', [productId, unitId]);
+      if (!f.rowCount) throw new BadRequestException('No conversion defined for this unit');
+      factor = f.rows[0].factor;
+    }
+    const q = await c.query('SELECT ($1::numeric*$2::numeric)::text AS q', [quantity, factor]);
+    return { baseUnitId, quantity: q.rows[0].q as string };
+  }
+
   /** Call inside DbService.withTenant so it shares the caller's transaction. */
   async postMovement(c: PoolClient, m: MovementInput) {
     const dup = await c.query('SELECT id FROM stock_movements WHERE idempotency_key=$1', [m.idempotencyKey]);

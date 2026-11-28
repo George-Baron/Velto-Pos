@@ -4,6 +4,10 @@ import { AuthService } from './auth/auth.service';
 import { AuthGuard, RequirePermission } from './auth/guards';
 import { InventoryService, MovementInput } from './inventory/inventory.service';
 import { AccountingService, JournalInput } from './accounting/accounting.service';
+import { AuditService } from './common/audit.service';
+import { CatalogService } from './inventory/catalog.service';
+import { InventoryOpsService } from './inventory/inventory-ops.service';
+import { CoreController, InventoryOpsController } from './api/core.controller';
 
 @Controller('auth')
 class AuthController {
@@ -37,7 +41,7 @@ class AccountingController {
 }
 
 @Module({
-  controllers: [AuthController, InventoryController, AccountingController],
-  providers: [DbService, AuthService, AuthGuard, InventoryService, AccountingService],
+  controllers: [AuthController, InventoryController, AccountingController, CoreController, InventoryOpsController],
+  providers: [DbService, AuthService, AuthGuard, InventoryService, AccountingService, AuditService, CatalogService, InventoryOpsService],
 })
 export class AppModule {}

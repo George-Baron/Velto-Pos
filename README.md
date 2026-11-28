@@ -37,14 +37,18 @@ Stage 1 Foundation (SQL done; API/auth next) | 2 Core records | 3 Inventory | 4 
 ## 6. Completion report
 | Item | Status |
 |---|---|
-| Migrations 001-004 (tenancy, RBAC, catalog, stock ledger, journals, doc numbering, grants) | Written, NOT yet executed |
-| Backend: DB tenant transaction helper, auth (argon2id + JWT), DB-backed RBAC guard | Written, NOT yet compiled |
-| Inventory service (unit conversion, idempotency, negative-stock guard) | Written, NOT yet run |
-| Accounting service (create+post, reversal) | Written, NOT yet run |
-| Integration tests (RLS, ledger, concurrency, idempotency, journals, locks) | Written (19 tests), NOT yet run |
-| Tests passed / failed | 0 / 0 - no Postgres or network in the build sandbox |
-| Not started | Product/customer/supplier CRUD APIs, UI, MFA, procurement and later stages |
-| Known gaps | No rate limiting, input validation DTOs, refresh tokens, or password reset yet |
+| Stage 1: tenancy, RBAC, auth, stock ledger, double-entry journals (migrations 001-004) | DONE: 19/19 integration tests passed on Neon Postgres |
+| Stage 2: CRUD for units, categories, products (+unit conversions), branches, warehouses, suppliers, customers; audit log; mass-assignment protection | Written, NOT yet run |
+| Stage 3: stock transfers, stock counts (draft -> post), valuation at average cost, low-stock | Written, NOT yet run |
+| Migration 005 (also closes a cross-tenant FK gap in categories/products/accounts/journals/movements) | Written, NOT yet applied |
+| Tests | Stage 2/3 suite: 20 tests written, not run. Expected total: 39 |
+| Not started | Procurement, manufacturing, POS, UI, accounting posting rules for inventory events, MFA, password reset, rate limiting, DTO validation pipe, batch/expiry/serial tracking, FIFO costing |
+| Known simplifications | Transfers are single-step (no in-transit state). Count quantities are in base unit. Inventory movements do not yet post journals (needs account mapping in Stage 7). |
+
+### API added in Stage 2/3 (all need `Authorization: Bearer <token>`)
+- `GET|POST /core/:entity`, `GET|PATCH /core/:entity/:id` where entity is units, categories, products, branches, warehouses, suppliers, customers. List supports `?q=&limit=&offset=`.
+- `POST /core/products/:id/units` sets an alternative unit (1 carton = 24 base units).
+- `POST /inventory/transfers`, `POST /inventory/counts`, `POST /inventory/counts/:id/post`, `GET /inventory/valuation`, `GET /inventory/low-stock`.
 
 ## 7. Run it (no Docker)
 Pick ONE database option:
