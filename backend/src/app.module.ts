@@ -1,0 +1,43 @@
+import { Body, Controller, Module, Post, Req, UseGuards, Param } from '@nestjs/common';
+import { DbService } from './db/db.service';
+import { AuthService } from './auth/auth.service';
+import { AuthGuard, RequirePermission } from './auth/guards';
+import { InventoryService, MovementInput } from './inventory/inventory.service';
+import { AccountingService, JournalInput } from './accounting/accounting.service';
+
+@Controller('auth')
+class AuthController {
+  constructor(private a: AuthService) {}
+  @Post('register-company') register(@Body() b: any) { return this.a.registerCompany(b); }
+  @Post('login') login(@Body() b: any) { return this.a.login(b.company, b.email, b.password); }
+}
+
+@Controller('inventory')
+@UseGuards(AuthGuard)
+class InventoryController {
+  constructor(private db: DbService, private inv: InventoryService) {}
+  @Post('movements') @RequirePermission('inventory.stock.adjust')
+  move(@Req() r: any, @Body() b: MovementInput) {
+    return this.db.withTenant(r.user, c => this.inv.postMovement(c, { ...b, userId: r.user.userId }));
+  }
+}
+
+@Controller('accounting')
+@UseGuards(AuthGuard)
+class AccountingController {
+  constructor(private db: DbService, private acc: AccountingService) {}
+  @Post('journals') @RequirePermission('accounting.journal.post')
+  post(@Req() r: any, @Body() b: JournalInput) {
+    return this.db.withTenant(r.user, c => this.acc.createAndPost(c, { ...b, userId: r.user.userId }));
+  }
+  @Post('journals/:id/reverse') @RequirePermission('accounting.journal.reverse')
+  reverse(@Req() r: any, @Param('id') id: string, @Body() b: { entryDate: string; idempotencyKey: string }) {
+    return this.db.withTenant(r.user, c => this.acc.reverse(c, id, b.entryDate, b.idempotencyKey, r.user.userId));
+  }
+}
+
+@Module({
+  controllers: [AuthController, InventoryController, AccountingController],
+  providers: [DbService, AuthService, AuthGuard, InventoryService, AccountingService],
+})
+export class AppModule {}
