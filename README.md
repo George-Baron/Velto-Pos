@@ -35,20 +35,34 @@ Every operational module writes stock via `stock_movements` and money via `journ
 Stage 1 Foundation (SQL done; API/auth next) | 2 Core records | 3 Inventory | 4 Procurement | 5 Manufacturing | 6 POS + offline + KDS | 7 Accounting | 8 Advanced ops | 9 BI + AI | 10 Hardening + deploy
 
 ## 6. Completion report
-| Item | Status |
-|---|---|
-| Stage 1: tenancy, RBAC, auth, stock ledger, double-entry journals (migrations 001-004) | DONE: 19/19 integration tests passed on Neon Postgres |
-| Stage 2: CRUD for units, categories, products (+unit conversions), branches, warehouses, suppliers, customers; audit log; mass-assignment protection | Written, NOT yet run |
-| Stage 3: stock transfers, stock counts (draft -> post), valuation at average cost, low-stock | Written, NOT yet run |
-| Migration 005 (also closes a cross-tenant FK gap in categories/products/accounts/journals/movements) | Written, NOT yet applied |
-| Tests | Stage 2/3 suite: 20 tests written, not run. Expected total: 39 |
-| Not started | Procurement, manufacturing, POS, UI, accounting posting rules for inventory events, MFA, password reset, rate limiting, DTO validation pipe, batch/expiry/serial tracking, FIFO costing |
-| Known simplifications | Transfers are single-step (no in-transit state). Count quantities are in base unit. Inventory movements do not yet post journals (needs account mapping in Stage 7). |
+| Stage | Scope | Status |
+|---|---|---|
+| 1 | Tenancy (RLS), auth, RBAC, stock ledger, double-entry journals (001-004) | DONE: 19/19 tests passed on Neon |
+| 2-3 | Core records, transfers, counts, valuation (005) | Pushed to branch `stage-2-3-core-inventory`; result not yet confirmed to me |
+| 4 | Procurement: requisition, PO + limits, goods receipt, 3-way match, payments, AP report (006) | Written, syntax-checked, NOT yet run |
+| 5 | Manufacturing: BOM versions, production orders, reservations, WIP, costing, variances (007) | Written, syntax-checked, NOT yet run |
+| 6 | POS/sales: retail + wholesale, tax-inclusive/exclusive, discounts, credit sales, refunds, shifts (008) | Written, syntax-checked, NOT yet run |
+| 7 | Financial statements: trial balance, profit and loss, balance sheet, sales by product | Written, syntax-checked, NOT yet run |
 
-### API added in Stage 2/3 (all need `Authorization: Bearer <token>`)
-- `GET|POST /core/:entity`, `GET|PATCH /core/:entity/:id` where entity is units, categories, products, branches, warehouses, suppliers, customers. List supports `?q=&limit=&offset=`.
-- `POST /core/products/:id/units` sets an alternative unit (1 carton = 24 base units).
-- `POST /inventory/transfers`, `POST /inventory/counts`, `POST /inventory/counts/:id/post`, `GET /inventory/valuation`, `GET /inventory/low-stock`.
+Expected tests once everything runs: 19 + 20 + 26 + 31 = **96**. No SQL has been executed outside your machine.
+
+### NOT built yet (be aware before calling this "finished")
+Restaurant mode (tables, menu, recipe-linked deduction, kitchen display) | offline POS | the whole user interface | expenses, budgets, bank reconciliation, cash-flow statement | HR/payroll | fixed assets | quality control and recall traceability | batch/expiry/serial tracking | FIFO and standard costing | notifications and a configurable approval engine | AI assistant and dashboards | PDF/Excel exports and printable documents | MFA, password reset, rate limiting, DTO validation | RFQ/quotes, supplier returns, PO amend/cancel | multi-currency | backups, monitoring, deployment, user/admin guides.
+
+### Known simplifications in Stages 5-7
+- Production costs applied (labour, machine, overhead) credit `Production Costs Applied`. Until Expenses/Payroll post the actual costs, the profit and loss shows that credit as a negative expense.
+- One finished-goods completion per production order (no partial completions yet). When conversion costs are omitted, the BOM standard is used and the labour/machine/overhead breakdown is not stored.
+- Stock adjustments and count variances (Stage 3) still do not post journals, so GL inventory equals the stock valuation only for companies that use procurement, production and sales postings.
+- Refunds are not tied to the original payment method; the cashier chooses cash, bank or credit.
+- Cash-drawer over/short is recorded on the shift but not journaled.
+- `companies` has no RLS (login needs it); all writes are scoped by `app.current_company()`.
+
+### API added
+- Procurement: see Stage 4 table above. Setup: `POST /admin/seed-default-chart` (run again after upgrading: it adds the new WIP accounts), `POST /admin/settings` (adds `sales_tax_pct`, `prices_include_tax`).
+- Manufacturing: `POST /manufacturing/boms`, `/boms/:id/activate`, `/orders`, `/orders/:id/release|cancel|issue|complete`, `GET /orders/:id`, `GET /reports/production`.
+- Sales: `POST /sales/shifts/open`, `/shifts/:id/close`, `POST /sales`, `/sales/:id/refund`, `/sales/receipts`, `GET /sales/customers/:id/balance`, `/sales/reports/by-product`.
+- Finance: `GET /reports/trial-balance`, `/reports/profit-loss?from&to`, `/reports/balance-sheet`.
+- Discounts need `sales.discount.apply` (its approval limit is the maximum discount %); price overrides need `sales.price.override`.
 
 ## 7. Run it (no Docker)
 Pick ONE database option:

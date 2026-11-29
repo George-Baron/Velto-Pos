@@ -6,9 +6,15 @@ import { DbService } from '../db/db.service';
 export const ROLE_PERMS: Record<string, string[]> = {
   'Company Administrator': ['*'],
   Accountant: ['accounting.journal.create', 'accounting.journal.post', 'accounting.journal.reverse', 'accounting.journal.view',
-    'partners.suppliers.view', 'partners.customers.view', 'inventory.valuation.view'],
+    'partners.suppliers.view', 'partners.customers.view', 'inventory.valuation.view', 'accounting.setup.run',
+    'procurement.invoice.create', 'procurement.invoice.approve', 'procurement.payment.create', 'procurement.report.view',
+    'reports.finance.view', 'sales.report.view', 'sales.receipt.create'],
+  'Procurement Manager': ['procurement.*', 'partners.*', 'catalog.products.view', 'inventory.stock.view'],
+  Storekeeper: ['procurement.grn.create', 'inventory.stock.view', 'catalog.products.view'],
   'Inventory Manager': ['catalog.*', 'inventory.*', 'org.warehouses.view', 'org.branches.view', 'partners.suppliers.view'],
-  Cashier: ['catalog.products.view', 'partners.customers.view', 'partners.customers.create', 'inventory.stock.view', 'sales.pos.create'],
+  Cashier: ['catalog.products.view', 'partners.customers.view', 'partners.customers.create', 'inventory.stock.view', 'sales.pos.create', 'sales.shift.manage'],
+  'Sales Manager': ['sales.*', 'partners.*', 'catalog.products.view', 'inventory.stock.view'],
+  'Production Manager': ['manufacturing.*', 'catalog.products.view', 'inventory.stock.view'],
 };
 
 @Injectable()

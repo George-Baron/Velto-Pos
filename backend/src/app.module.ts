@@ -8,6 +8,13 @@ import { AuditService } from './common/audit.service';
 import { CatalogService } from './inventory/catalog.service';
 import { InventoryOpsService } from './inventory/inventory-ops.service';
 import { CoreController, InventoryOpsController } from './api/core.controller';
+import { ProcurementService } from './procurement/procurement.service';
+import { SettingsService } from './procurement/settings.service';
+import { ProcurementController, AdminController } from './api/procurement.controller';
+import { ManufacturingService } from './manufacturing/manufacturing.service';
+import { SalesService } from './sales/sales.service';
+import { FinanceService } from './finance/finance.service';
+import { ManufacturingController, SalesController, FinanceController } from './api/ops.controller';
 
 @Controller('auth')
 class AuthController {
@@ -41,7 +48,7 @@ class AccountingController {
 }
 
 @Module({
-  controllers: [AuthController, InventoryController, AccountingController, CoreController, InventoryOpsController],
-  providers: [DbService, AuthService, AuthGuard, InventoryService, AccountingService, AuditService, CatalogService, InventoryOpsService],
+  controllers: [AuthController, InventoryController, AccountingController, CoreController, InventoryOpsController, ProcurementController, AdminController, ManufacturingController, SalesController, FinanceController],
+  providers: [DbService, AuthService, AuthGuard, InventoryService, AccountingService, AuditService, CatalogService, InventoryOpsService, ProcurementService, SettingsService, ManufacturingService, SalesService, FinanceService],
 })
 export class AppModule {}
