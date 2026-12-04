@@ -13,11 +13,15 @@ export class SettingsService {
       if (typeof b.allow_self_approval !== 'boolean') throw new BadRequestException('allow_self_approval must be true or false');
       patch.allow_self_approval = b.allow_self_approval;
     }
+    if (b?.restaurant_deduct_on !== undefined) {
+      if (!['accepted', 'served'].includes(b.restaurant_deduct_on)) throw new BadRequestException("restaurant_deduct_on must be 'accepted' or 'served'");
+      patch.restaurant_deduct_on = b.restaurant_deduct_on;
+    }
     if (b?.prices_include_tax !== undefined) {
       if (typeof b.prices_include_tax !== 'boolean') throw new BadRequestException('prices_include_tax must be true or false');
       patch.prices_include_tax = b.prices_include_tax;
     }
-    for (const k of ['receipt_tolerance_pct', 'invoice_price_tolerance_pct', 'invoice_qty_tolerance_pct', 'sales_tax_pct'])
+    for (const k of ['receipt_tolerance_pct', 'invoice_price_tolerance_pct', 'invoice_qty_tolerance_pct', 'sales_tax_pct', 'service_charge_pct'])
       if (b?.[k] !== undefined) {
         const v = decimal(b[k], k, { places: 4 });
         if (Number(v) > 100) throw new BadRequestException(`${k} cannot exceed 100`);

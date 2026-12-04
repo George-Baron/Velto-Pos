@@ -44,6 +44,12 @@ export class SalesController {
   close(@Req() r: any, @Param('id') id: string, @Body() b: any) { return this.run(r, c => this.s.closeShift(c, r.user.userId, id, b)); }
 
   /** Discounts need sales.discount.apply (its approval limit = max discount %). Price overrides need sales.price.override. */
+  @Post('quote') @RequirePermission('sales.pos.create')
+  quote(@Req() r: any, @Body() b: any) {
+    const maxDiscountPct = hasPermission(r.user.perms, 'sales.discount.apply') ? (approvalLimitFor(r.user.grants, 'sales.discount.apply') ?? '100') : '0';
+    const allowPriceOverride = hasPermission(r.user.perms, 'sales.price.override');
+    return this.run(r, c => this.s.quote(c, b, { allowPriceOverride, maxDiscountPct }));
+  }
   @Post() @RequirePermission('sales.pos.create')
   sale(@Req() r: any, @Body() b: any) {
     const maxDiscountPct = hasPermission(r.user.perms, 'sales.discount.apply') ? (approvalLimitFor(r.user.grants, 'sales.discount.apply') ?? '100') : '0';

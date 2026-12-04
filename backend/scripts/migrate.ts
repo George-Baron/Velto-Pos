@@ -1,5 +1,5 @@
 import { Client } from 'pg';
-import { readdirSync, readFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 
 /** Creates the non-superuser role the API connects as (RLS only protects tenants if the API is NOT a superuser). */
@@ -18,7 +18,7 @@ export async function migrate(adminUrl = process.env.DATABASE_ADMIN_URL!) {
   await c.connect();
   await ensureAppRole(c);
   await c.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz DEFAULT now())');
-  const dir = join(__dirname, '..', '..', 'db', 'migrations');
+  const dir = [join(__dirname, '..', '..', 'db', 'migrations'), join(__dirname, '..', '..', '..', 'db', 'migrations')].find(existsSync)!;   // ts-node and compiled layouts
   for (const f of readdirSync(dir).filter(f => f.endsWith('.sql')).sort()) {
     const done = await c.query('SELECT 1 FROM schema_migrations WHERE name=$1', [f]);
     if (done.rowCount) continue;

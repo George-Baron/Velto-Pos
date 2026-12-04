@@ -57,9 +57,10 @@ export class AccountingService {
       ['1300', 'Inventory', 'asset', 'inventory'], ['1400', 'Work in Progress', 'asset', 'wip'], ['1350', 'VAT Input (recoverable)', 'asset', 'vat_input'],
       ['2000', 'Accounts Payable', 'liability', 'accounts_payable'], ['2100', 'Goods Received Not Invoiced', 'liability', 'grni'],
       ['2200', 'VAT Output', 'liability', 'vat_output'], ['3000', "Owner's Equity", 'equity', null],
-      ['4000', 'Sales Revenue', 'revenue', 'sales'], ['5000', 'Cost of Goods Sold', 'cogs', 'cogs'],
+      ['4000', 'Sales Revenue', 'revenue', 'sales'], ['4100', 'Service Charges', 'revenue', 'service_charge'], ['5000', 'Cost of Goods Sold', 'cogs', 'cogs'],
       ['5100', 'Purchase Price Variance', 'expense', 'ppv'], ['5200', 'Inventory Adjustments', 'expense', 'inventory_adjustment'],
-      ['5300', 'Other Purchase Charges', 'expense', 'purchase_charges'], ['5400', 'Production Costs Applied', 'expense', 'production_absorbed'], ['6000', 'Operating Expenses', 'expense', null],
+      ['5300', 'Other Purchase Charges', 'expense', 'purchase_charges'], ['5400', 'Production Costs Applied', 'expense', 'production_absorbed'], ['6000', 'Operating Expenses', 'expense', null], ['6100', 'Rent', 'expense', null], ['6200', 'Utilities', 'expense', null], ['6300', 'Transport and Delivery', 'expense', null],
+      ['6400', 'Repairs and Maintenance', 'expense', null], ['6500', 'Office and Administration', 'expense', null], ['6900', 'Other Expenses', 'expense', null],
     ];
     for (const [code, name, type, key] of chart) {
       await c.query(`INSERT INTO accounts (company_id,code,name,account_type) VALUES (app.current_company(),$1,$2,$3) ON CONFLICT (company_id,code) DO NOTHING`, [code, name, type]);

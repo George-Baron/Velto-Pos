@@ -12,6 +12,8 @@ const today = () => new Date().toISOString().slice(0, 10);
 const PAY_ACCOUNT: Record<string, string> = { cash: 'cash', card: 'bank', transfer: 'bank', credit: 'accounts_receivable' };
 
 export interface SaleCtx { allowPriceOverride: boolean; maxDiscountPct: string }
+type Calc = { idx: number; productId: string; unitId: string; qty: string; price: string; dpct: string; disc: string; tax: string; net: string; gross: string;
+  bq: string; avg: string; cogs: string; stocked: boolean; baseUnit: string };
 
 @Injectable()
 export class SalesService {
@@ -84,52 +86,11 @@ export class SalesService {
       if (!PAY_ACCOUNT[p?.method]) throw new BadRequestException('payment method must be cash, card, transfer or credit');
       return { method: p.method as string, amount: decimal(p.amount, 'payment amount', { positive: true, places: 2 }), reference: p.reference ?? null };
     });
-    const tax = await this.taxSettings(c);
-
-    type Calc = { idx: number; productId: string; unitId: string; qty: string; price: string; dpct: string; disc: string; tax: string; net: string; gross: string;
-      bq: string; avg: string; cogs: string; stocked: boolean; baseUnit: string };
-    const calcs: Calc[] = [];
-    for (const [idx, l] of i.lines.entries()) {
-      const productId = uuid(l?.productId, 'productId');
-      const p = await one(c, `SELECT base_unit_id, track_stock, is_active, retail_price::text AS rp, wholesale_price::text AS wp FROM products WHERE id=$1`, [productId]);
-      if (!p) throw new BadRequestException('Unknown product');
-      if (!p.is_active) throw new ConflictException('Product is inactive');
-      const unitId = l.unitId ? uuid(l.unitId, 'unitId') : p.base_unit_id;
-      let factor = '1';
-      if (unitId !== p.base_unit_id) {
-        const f = await one(c, 'SELECT factor::text AS f FROM product_units WHERE product_id=$1 AND unit_id=$2', [productId, unitId]);
-        if (!f) throw new BadRequestException('No conversion defined for this unit');
-        factor = f.f;
-      }
-      const basePrice = channel === 'wholesale' && parseFloat(p.wp) > 0 ? p.wp : p.rp;
-      let override: string | null = null;
-      if (l.unitPrice !== undefined) {
-        if (!ctx.allowPriceOverride) throw new ForbiddenException('You do not have permission to override prices');
-        override = decimal(l.unitPrice, 'unitPrice', { places: 4 });
-      }
-      const dpct = l.discountPct === undefined ? '0' : decimal(l.discountPct, 'discountPct', { places: 4 });
-      if ((await one(c, 'SELECT $1::numeric > $2::numeric AS over', [dpct, ctx.maxDiscountPct])).over)
-        throw new ForbiddenException(`Discount ${dpct}% exceeds your limit of ${ctx.maxDiscountPct}%`);
-      const qty = decimal(l.quantity, 'quantity', { positive: true });
-      const stocked = !!p.track_stock;
-      const avg: string = stocked ? ((await one(c, 'SELECT avg_cost::text AS a FROM stock_balances WHERE product_id=$1 AND warehouse_id=$2', [productId, wh]))?.a ?? '0') : '0';
-      const k = await one(c, `
-        WITH t1 AS (SELECT $1::numeric qty, COALESCE($3::numeric, round($2::numeric*$4::numeric,4)) price, $5::numeric dpct, $6::numeric rate, $7::boolean incl, $4::numeric factor, $8::numeric avgc),
-        t2 AS (SELECT *, round(qty*price,2) AS g FROM t1),
-        t3 AS (SELECT *, round(g*dpct/100,2) AS disc FROM t2),
-        t4 AS (SELECT *, g-disc AS base FROM t3),
-        t5 AS (SELECT *, CASE WHEN incl THEN round(base - base/(1+rate/100),2) ELSE round(base*rate/100,2) END AS tx FROM t4)
-        SELECT price::text, disc::text, tx::text AS tax, (CASE WHEN incl THEN base-tx ELSE base END)::text AS net, (CASE WHEN incl THEN base ELSE base+tx END)::text AS gross,
-               (qty*factor)::text AS bq, round(qty*factor*avgc,2)::text AS cogs FROM t5`,
-        [qty, basePrice, override, factor, dpct, tax.rate, tax.inclusive, avg]);
-      calcs.push({ idx, productId, unitId, qty, price: k.price, dpct, disc: k.disc, tax: k.tax, net: k.net, gross: k.gross, bq: k.bq, avg, cogs: stocked ? k.cogs : '0', stocked, baseUnit: p.base_unit_id });
-    }
-    const t = await one(c, `SELECT (SELECT sum(x::numeric) FROM unnest($1::text[]) x)::text AS net, (SELECT sum(x::numeric) FROM unnest($2::text[]) x)::text AS tax,
-                                   (SELECT sum(x::numeric) FROM unnest($3::text[]) x)::text AS gross, (SELECT sum(x::numeric) FROM unnest($4::text[]) x)::text AS cogs,
-                                   (SELECT sum(x::numeric) FROM unnest($5::text[]) x)::text AS paid,
-                                   (SELECT sum(x::numeric) FROM unnest($6::text[]) x)::text AS credit`,
-      [calcs.map(x => x.net), calcs.map(x => x.tax), calcs.map(x => x.gross), calcs.map(x => x.cogs), payments.map((p: any) => p.amount),
-        payments.filter((p: any) => p.method === 'credit').map((p: any) => p.amount)]);
+    const priced = await this.priceLines(c, wh, channel, i.lines, ctx);
+    const { calcs, tax } = priced;
+    const p0 = await one(c, `SELECT (SELECT sum(x::numeric) FROM unnest($1::text[]) x)::text AS paid, (SELECT sum(x::numeric) FROM unnest($2::text[]) x)::text AS credit`,
+      [payments.map((p: any) => p.amount), payments.filter((p: any) => p.method === 'credit').map((p: any) => p.amount)]);
+    const t = { net: priced.net, tax: priced.taxTotal, gross: priced.gross, cogs: priced.cogs, paid: p0.paid as string, credit: p0.credit as string | null };
     if ((await one(c, 'SELECT $1::numeric = $2::numeric AS ok', [t.gross, t.paid])).ok !== true)
       throw new BadRequestException(`Payments (${t.paid}) must equal the sale total (${t.gross})`);
 
@@ -166,6 +127,61 @@ export class SalesService {
     if (lines.length >= 2) await this.acc.createAndPost(c, { entryDate: today(), sourceType: 'sale', sourceId: id, idempotencyKey: `sale-je:${id}`, userId, memo: `Sale ${no}`, lines });
     await this.audit.log(c, userId, 'sale.create', 'sales', id, undefined, { no, total: t.gross, lines: calcs.length });
     return { id, saleNo: no, net: t.net as string, tax: t.tax as string, total: t.gross as string, cogs: t.cogs as string, duplicate: false };
+  }
+
+  /** Prices every line on the server (price list, unit factor, discount, tax, cost). Used by both quote and sale so they can never disagree. */
+  private async priceLines(c: PoolClient, wh: string, channel: string, lines: any[], ctx: SaleCtx) {
+    const tax = await this.taxSettings(c);
+    const calcs: Calc[] = [];
+    for (const [idx, l] of lines.entries()) {
+      const productId = uuid(l?.productId, 'productId');
+      const p = await one(c, `SELECT base_unit_id, track_stock, is_active, retail_price::text AS rp, wholesale_price::text AS wp FROM products WHERE id=$1`, [productId]);
+      if (!p) throw new BadRequestException('Unknown product');
+      if (!p.is_active) throw new ConflictException('Product is inactive');
+      const unitId = l.unitId ? uuid(l.unitId, 'unitId') : p.base_unit_id;
+      let factor = '1';
+      if (unitId !== p.base_unit_id) {
+        const f = await one(c, 'SELECT factor::text AS f FROM product_units WHERE product_id=$1 AND unit_id=$2', [productId, unitId]);
+        if (!f) throw new BadRequestException('No conversion defined for this unit');
+        factor = f.f;
+      }
+      const basePrice = channel === 'wholesale' && parseFloat(p.wp) > 0 ? p.wp : p.rp;
+      let override: string | null = null;
+      if (l.unitPrice !== undefined) {
+        if (!ctx.allowPriceOverride) throw new ForbiddenException('You do not have permission to override prices');
+        override = decimal(l.unitPrice, 'unitPrice', { places: 4 });
+      }
+      const dpct = l.discountPct === undefined ? '0' : decimal(l.discountPct, 'discountPct', { places: 4 });
+      if ((await one(c, 'SELECT $1::numeric > $2::numeric AS over', [dpct, ctx.maxDiscountPct])).over)
+        throw new ForbiddenException(`Discount ${dpct}% exceeds your limit of ${ctx.maxDiscountPct}%`);
+      const qty = decimal(l.quantity, 'quantity', { positive: true });
+      const stocked = !!p.track_stock;
+      const avg: string = stocked ? ((await one(c, 'SELECT avg_cost::text AS a FROM stock_balances WHERE product_id=$1 AND warehouse_id=$2', [productId, wh]))?.a ?? '0') : '0';
+      const k = await one(c, `
+        WITH t1 AS (SELECT $1::numeric qty, COALESCE($3::numeric, round($2::numeric*$4::numeric,4)) price, $5::numeric dpct, $6::numeric rate, $7::boolean incl, $4::numeric factor, $8::numeric avgc),
+        t2 AS (SELECT *, round(qty*price,2) AS g FROM t1),
+        t3 AS (SELECT *, round(g*dpct/100,2) AS disc FROM t2),
+        t4 AS (SELECT *, g-disc AS base FROM t3),
+        t5 AS (SELECT *, CASE WHEN incl THEN round(base - base/(1+rate/100),2) ELSE round(base*rate/100,2) END AS tx FROM t4)
+        SELECT price::text, disc::text, tx::text AS tax, (CASE WHEN incl THEN base-tx ELSE base END)::text AS net, (CASE WHEN incl THEN base ELSE base+tx END)::text AS gross,
+               (qty*factor)::text AS bq, round(qty*factor*avgc,2)::text AS cogs FROM t5`,
+        [qty, basePrice, override, factor, dpct, tax.rate, tax.inclusive, avg]);
+      calcs.push({ idx, productId, unitId, qty, price: k.price, dpct, disc: k.disc, tax: k.tax, net: k.net, gross: k.gross, bq: k.bq, avg, cogs: stocked ? k.cogs : '0', stocked, baseUnit: p.base_unit_id });
+    }
+    const t = await one(c, `SELECT (SELECT sum(x::numeric) FROM unnest($1::text[]) x)::text AS net, (SELECT sum(x::numeric) FROM unnest($2::text[]) x)::text AS tax,
+                                   (SELECT sum(x::numeric) FROM unnest($3::text[]) x)::text AS gross, (SELECT sum(x::numeric) FROM unnest($4::text[]) x)::text AS cogs`,
+      [calcs.map(x => x.net), calcs.map(x => x.tax), calcs.map(x => x.gross), calcs.map(x => x.cogs)]);
+    return { calcs, tax, net: t.net as string, taxTotal: t.tax as string, gross: t.gross as string, cogs: t.cogs as string };
+  }
+
+  /** What would this cart cost? Nothing is written. Cost figures are not returned (cashiers must not see them). */
+  async quote(c: PoolClient, i: any, ctx: SaleCtx) {
+    const wh = uuid(i?.warehouseId, 'warehouseId'), channel = i?.channel ?? 'retail';
+    if (!['retail', 'wholesale'].includes(channel)) throw new BadRequestException("channel must be 'retail' or 'wholesale'");
+    if (!Array.isArray(i?.lines) || i.lines.length < 1 || i.lines.length > 200) throw new BadRequestException('1 to 200 lines are required');
+    const r = await this.priceLines(c, wh, channel, i.lines, ctx);
+    return { net: r.net, tax: r.taxTotal, total: r.gross, taxRate: r.tax.rate, pricesIncludeTax: r.tax.inclusive,
+      lines: r.calcs.map(x => ({ productId: x.productId, quantity: x.qty, unitPrice: x.price, discount: x.disc, net: x.net, tax: x.tax, gross: x.gross })) };
   }
 
   private async customerOutstanding(c: PoolClient, customerId: string): Promise<string> {
